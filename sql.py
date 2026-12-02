@@ -50,6 +50,13 @@ def get_history(user_id, start, end, search=""):
         return cur.fetchall()
 
 
+def users():
+    query = "SELECT user_id, username, display_name FROM user ORDER BY display_name"
+    with get_cursor(dictionary=True) as cur:
+        cur.execute(query)
+        return cur.fetchall()
+
+
 def exercises():
     query = """
         SELECT e.exercise_id, e.name, e.equipment, m.name AS muscle
