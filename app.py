@@ -1,7 +1,9 @@
 from datetime import date, timedelta
 
+import pandas as pd
 import streamlit as st
 
+import mongo
 import sql
 
 st.set_page_config(page_title="Workout Tracker", page_icon="🏋️", layout="wide")
@@ -45,8 +47,77 @@ log_tab, history_tab, dashboard_tab, feed_tab = st.tabs(
     ["Log", "History", "Dashboard", "Activity & feed"]
 )
 
+def save_workout(user_id, workout_date, notes, sets, exercise_names):
+
+    bests = sql.best_weights(user_id)
+    workout_id = sql.create_workout(user_id, workout_date, sets, notes or None)
+
+    heaviest = {}
+    for exercise_id, _, weight in sets:
+        heaviest[exercise_id] = max(heaviest.get(exercise_id, 0.0), weight)
+    prs = [
+        (exercise_id, weight)
+        for exercise_id, weight in heaviest.items()
+        if exercise_id in bests and weight > float(bests[exercise_id])
+    ]
+
+    feed_errors = []
+    for exercise_id, weight in prs:
+        try:
+            mongo.add_feed(user_id, "pr", {"exercise": exercise_names[exercise_id], "weight": weight})
+        except Exception as err: 
+            feed_errors.append(str(err))
+    return workout_id, prs, feed_errors
+
+
 with log_tab:
-    pass
+    exercise_ids = {e["name"]: e["exercise_id"] for e in sql.exercises()}
+    exercise_names = {i: name for name, i in exercise_ids.items()}
+
+    with st.form("log_workout", clear_on_submit=True):
+        col_date, col_notes = st.columns([1, 2])
+        workout_date = col_date.date_input("Date", value=today, max_value=today)
+        notes = col_notes.text_input("Notes", max_chars=255, placeholder="e.g. Push day, felt strong")
+        st.caption("Add one row per set. Use the + at the bottom of the table for more rows.")
+        edited = st.data_editor(
+            pd.DataFrame([{"Exercise": None, "Reps": 8, "Weight (lb)": 0.0}]),
+            num_rows="dynamic",
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "Exercise": st.column_config.SelectboxColumn("Exercise", options=list(exercise_ids), required=True),
+                "Reps": st.column_config.NumberColumn("Reps", min_value=1, max_value=100, step=1, required=True),
+                "Weight (lb)": st.column_config.NumberColumn(
+                    "Weight (lb)", min_value=0.0, max_value=2000.0, step=2.5, format="%.1f"
+                ),
+            },
+        )
+        submitted = st.form_submit_button("Save workout", type="primary")
+
+    if submitted:
+        sets, skipped = [], 0
+        for row in edited.to_dict("records"):
+            if pd.isna(row["Exercise"]) or pd.isna(row["Reps"]):
+                skipped += 1
+                continue
+            weight = 0.0 if pd.isna(row["Weight (lb)"]) else round(float(row["Weight (lb)"]), 1)
+            sets.append((exercise_ids[row["Exercise"]], int(row["Reps"]), weight))
+
+        if skipped:
+            st.warning(f"Ignored {skipped} row(s) missing an exercise or reps.")
+        if not sets:
+            st.error("Add at least one set with an exercise and reps.")
+        else:
+            try:
+                workout_id, prs, feed_errors = save_workout(user_id, workout_date, notes, sets, exercise_names)
+            except Exception as err:
+                st.error(f"Could not save the workout: {err}")
+            else:
+                st.success(f"Saved workout {workout_id} with {len(sets)} sets.")
+                for exercise_id, weight in prs:
+                    st.info(f"🏆 New PR: {exercise_names[exercise_id]} at {weight:.1f} lb")
+                if feed_errors:
+                    st.warning(f"Workout saved, but {len(feed_errors)} feed entry(ies) failed: {feed_errors[0]}")
 
 
 def run_action(action, success_msg, *args):
