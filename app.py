@@ -322,3 +322,89 @@ with feed_tab:
                 st.success(f"Logged a {int(duration)}-minute {activity_type} on {activity_date}.")
         except Exception as err:
             st.error(f"Could not log the activity: {err}")
+
+    st.divider()
+
+    ACTIVITY_ICONS = {"run": "🏃", "ride": "🚴", "swim": "🏊", "climb": "🧗"}
+
+    def describe_details(details):
+        
+        parts = []
+        if "distanceMi" in details:
+            parts.append(f"{details['distanceMi']:.1f} mi")
+        if "laps" in details:
+            parts.append(f"{details['laps']} laps")
+        if "routes" in details:
+            parts.append(f"{details['routes']} routes")
+        if "hardestGrade" in details:
+            parts.append(f"hardest {details['hardestGrade']}")
+        return ", ".join(parts)
+
+    def describe_feed_entry(entry):
+        
+        payload = entry.get("payload", {})
+        if entry["kind"] == "pr":
+            return "🏆", f"New PR: {payload.get('exercise', '?')} at {payload.get('weight', 0):.1f} lb"
+        if entry["kind"] == "streak":
+            return "🔥", f"{payload.get('weeks', '?')}-week training streak"
+        kind = payload.get("type", "activity")
+        return ACTIVITY_ICONS.get(kind, "🏅"), f"{kind.capitalize()}, {payload.get('durationMin', '?')} min"
+
+    try:
+        st.subheader("Activity summary")
+        totals = mongo.totals_by_type(user_id)
+        weekly = mongo.weekly_minutes(user_id)
+        if not totals:
+            st.info("No activities logged yet for this user. Log one above to see charts here.")
+        else:
+            col_types, col_weeks = st.columns(2)
+            with col_types:
+                st.caption("Total minutes by activity type")
+                by_type = pd.DataFrame(totals).rename(
+                    columns={"type": "Type", "minutes": "Minutes", "sessions": "Sessions"}
+                )
+                by_type["Type"] = by_type["Type"].str.capitalize()
+                st.bar_chart(by_type, x="Type", y="Minutes")
+                st.dataframe(by_type[["Type", "Sessions", "Minutes"]], hide_index=True, use_container_width=True)
+            with col_weeks:
+                st.caption("Activity minutes per week")
+                by_week = pd.DataFrame(weekly).rename(columns={"week_start": "Week of", "minutes": "Minutes"})
+                by_week["Week of"] = by_week["Week of"].dt.strftime("%Y-%m-%d")
+                st.bar_chart(by_week, x="Week of", y="Minutes")
+
+        st.subheader("Recent activities")
+        recent_limit = st.slider("How many to show", min_value=5, max_value=50, value=10, step=5, key="recent_limit")
+        recent = mongo.recent_activities(user_id, limit=recent_limit)
+        if not recent:
+            st.info("No activities to list yet.")
+        else:
+            st.dataframe(
+                [
+                    {
+                        "date": a["date"].date(),
+                        "type": a["type"].capitalize(),
+                        "minutes": a["durationMin"],
+                        "details": describe_details(a.get("details", {})),
+                    }
+                    for a in recent
+                ],
+                hide_index=True,
+                use_container_width=True,
+                column_config={"date": "Date", "type": "Type", "minutes": "Minutes", "details": "Details"},
+            )
+
+        st.subheader("Feed")
+        feed_kind = st.selectbox(
+            "Show", ["All", "PRs", "Streaks", "Activities"], key="feed_kind"
+        )
+        kind_filter = {"PRs": "pr", "Streaks": "streak", "Activities": "activity"}.get(feed_kind)
+        entries = [e for e in mongo.feed(user_id, limit=50) if kind_filter in (None, e["kind"])]
+        if not entries:
+            st.info("Nothing in the feed yet." if kind_filter is None else f"No {feed_kind} in the latest feed entries.")
+        else:
+            for entry in entries[:20]:
+                icon, headline = describe_feed_entry(entry)
+                st.markdown(f"{icon} **{headline}**")
+                st.caption(f"{entry['createdAt']:%Y-%m-%d %H:%M} UTC")
+    except Exception as err:
+        st.error(f"Could not load activity data from MongoDB: {err}")
