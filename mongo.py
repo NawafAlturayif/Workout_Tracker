@@ -1,7 +1,6 @@
 import os
 from datetime import datetime, time, timezone
 
-from bson import Int32
 from pymongo import MongoClient
 
 _client = None
@@ -18,7 +17,7 @@ def log_activity(user_id, type, activity_date, duration_min, details=None):
     if not isinstance(activity_date, datetime):
         activity_date = datetime.combine(activity_date, time.min)
     doc = {
-        "userId": Int32(user_id),  # validator requires int32, not the default double
+        "userId": user_id, 
         "type": type,
         "date": activity_date,
         "durationMin": duration_min,
@@ -30,7 +29,7 @@ def log_activity(user_id, type, activity_date, duration_min, details=None):
 
 def add_feed(user_id, kind, payload):
     doc = {
-        "userId": Int32(user_id),
+        "userId": user_id,
         "kind": kind,
         "createdAt": datetime.now(timezone.utc),
         "payload": payload,
@@ -42,7 +41,7 @@ def recent_activities(user_id, limit=20):
 
     cursor = (
         get_db()
-        .activities.find({"userId": Int32(user_id)}, {"_id": 0})
+        .activities.find({"userId": user_id}, {"_id": 0})
         .sort("date", -1)
         .limit(limit)
     )
@@ -53,7 +52,7 @@ def feed(user_id, limit=20):
 
     cursor = (
         get_db()
-        .feed.find({"userId": Int32(user_id)}, {"_id": 0})
+        .feed.find({"userId": user_id}, {"_id": 0})
         .sort("createdAt", -1)
         .limit(limit)
     )
@@ -63,7 +62,7 @@ def feed(user_id, limit=20):
 def totals_by_type(user_id):
 
     pipeline = [
-        {"$match": {"userId": Int32(user_id)}},
+        {"$match": {"userId": user_id}},
         {
             "$group": {
                 "_id": "$type",
@@ -79,7 +78,7 @@ def totals_by_type(user_id):
 
 def weekly_minutes(user_id):
     pipeline = [
-        {"$match": {"userId": Int32(user_id)}},
+        {"$match": {"userId": user_id}},
         {
             "$group": {
                 "_id": {

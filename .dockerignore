@@ -1,0 +1,10 @@
+.git
+.gitignore
+.dockerignore
+__pycache__
+*.pyc
+.venv
+venv
+*.pdf
+docker-compose.yml
+Dockerfile

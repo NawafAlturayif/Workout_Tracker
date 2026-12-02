@@ -313,7 +313,6 @@ def load_mysql(data):
 def load_mongo(data):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     import mongo
-    from bson import Int32
 
     db = mongo.get_db()
     missing = {"activities", "feed"} - set(db.list_collection_names())
@@ -321,13 +320,10 @@ def load_mongo(data):
         sys.exit(f"Mongo collections {sorted(missing)} don't exist. Run db/mongo_init.js first "
                  "so the validators and indexes are in place.")
 
-    def with_int32(doc): 
-        return {**doc, "userId": Int32(doc["userId"])}
-
     db.activities.delete_many({})
     db.feed.delete_many({})
-    db.activities.insert_many([with_int32(a) for a in data["activities"]])
-    db.feed.insert_many([with_int32(f) for f in data["feed"]])
+    db.activities.insert_many(data["activities"])
+    db.feed.insert_many(data["feed"])
 
 
 def summarize(data):
@@ -343,10 +339,34 @@ def summarize(data):
         print(f"{u['user_id']:<5} {u['username']:<20}  {u['split']:<15}  {u['days']:<4}  {u['level']:<5}  {count}")
 
 
+def already_seeded():
+    """True if both databases already hold data (MySQL users and Mongo activities)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import mongo
+    import sql
+
+    conn = sql.get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM `user`")
+        has_users = cur.fetchone()[0] > 0
+    finally:
+        conn.close()
+    return has_users and mongo.get_db().activities.count_documents({}) > 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="generate and summarize only")
+    parser.add_argument(
+        "--if-empty", action="store_true",
+        help="do nothing if the databases already have data (used by docker compose on every start)",
+    )
     args = parser.parse_args()
+
+    if args.if_empty and not args.dry_run and already_seeded():
+        print("Databases already contain data; skipping seed. (Run without --if-empty to reset.)")
+        return
 
     data = generate()
     summarize(data)

@@ -1,0 +1,68 @@
+# Run everything with:  docker compose up --build   then open http://localhost:8501
+# Start over with fresh data:  docker compose down -v
+
+x-app: &app
+  build: .
+  environment:
+    MYSQL_HOST: mysql
+    MYSQL_USER: root
+    MYSQL_PASSWORD: workout
+    MYSQL_DATABASE: workout
+    MONGO_URI: mongodb://mongo:27017
+    MONGO_DATABASE: workout
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: workout
+      MYSQL_DATABASE: workout
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "3307:3306" 
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo_data:/data/db
+      - ./db/mongo_init.js:/docker-entrypoint-initdb.d/mongo_init.js:ro
+    ports:
+      - "27018:27017" 
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --host mongo --quiet --eval \"quit(db.getSiblingDB('workout').getCollectionNames().includes('feed') ? 0 : 1)\""]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+
+  seed:
+    <<: *app
+    image: workout-tracker-seed
+    command: ["python", "db/seed.py", "--if-empty"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    <<: *app
+    image: workout-tracker-app
+    ports:
+      - "8501:8501"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+volumes:
+  mysql_data:
+  mongo_data:

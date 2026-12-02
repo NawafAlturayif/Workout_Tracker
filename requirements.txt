@@ -1,0 +1,8 @@
+streamlit==1.31.0
+# Streamlit 1.31 needs NumPy 1.x, so pandas and pyarrow are pinned to versions built for it.
+numpy==1.26.4
+pandas==2.2.0
+pyarrow==15.0.0
+mysql-connector-python>=8.4,<10
+pymongo>=4.6,<5
+Faker>=37,<38
