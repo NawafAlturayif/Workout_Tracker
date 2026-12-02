@@ -208,6 +208,13 @@ with history_tab:
             )
 
 with dashboard_tab:
+    totals = sql.summary(user_id)
+    col_workouts, col_sets, col_volume, col_last = st.columns(4)
+    col_workouts.metric("Workouts", f"{totals['workouts']:,}")
+    col_sets.metric("Sets", f"{totals['sets']:,}")
+    col_volume.metric("Total volume (lb)", f"{float(totals['volume']):,.0f}")
+    col_last.metric("Last workout", str(totals["last_workout"]) if totals["last_workout"] else "None yet")
+
     st.subheader("Weekly volume")
     category = st.selectbox("Category", ["All"] + sql.categories())
     weekly = sql.volume_by_week(user_id, None if category == "All" else category)
@@ -221,6 +228,62 @@ with dashboard_tab:
         chart["week_start"] = chart["week_start"].astype(str)  
         chart = chart.rename(columns={"week_start": "Week of", "volume": "Volume (lb)", "category": "Category"})
         st.bar_chart(chart, x="Week of", y="Volume (lb)", color="Category")
+
+    col_muscles, col_bests = st.columns(2)
+
+    with col_muscles:
+        st.subheader("Volume by muscle group")
+        muscles = sql.muscle_group_volume(user_id)
+        if not muscles:
+            st.info("No muscle group data yet for this user.")
+        else:
+            split = pd.DataFrame(muscles)
+            split["volume"] = split["volume"].astype(float)
+            split = split.rename(columns={"muscle": "Muscle", "volume": "Volume (lb)"})
+            st.bar_chart(split, x="Muscle", y="Volume (lb)")
+
+    with col_bests:
+        st.subheader("Personal bests")
+        bests = sql.personal_bests(user_id)
+        if not bests:
+            st.info("No lifts logged yet, so there are no personal bests.")
+        else:
+            st.dataframe(
+                [{**b, "best_weight": float(b["best_weight"])} for b in bests],
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "exercise": "Exercise",
+                    "muscle": "Muscle",
+                    "best_weight": st.column_config.NumberColumn("Best weight (lb)", format="%.1f"),
+                },
+            )
+
+    st.subheader("Leaderboard")
+    st.caption("All users, ranked by total volume lifted (reps × weight).")
+    board = sql.leaderboard()
+    if not board:
+        st.info("Nobody has logged a workout yet, so there is no leaderboard.")
+    else:
+        st.dataframe(
+            [
+                {
+                    "rank": rank,
+                    "user": row["display_name"] + (" (you)" if row["username"] == user["username"] else ""),
+                    "workouts": row["workouts"],
+                    "volume": float(row["volume"]),
+                }
+                for rank, row in enumerate(board, start=1)
+            ],
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "rank": "Rank",
+                "user": "User",
+                "workouts": "Workouts",
+                "volume": st.column_config.NumberColumn("Total volume (lb)", format="%.0f"),
+            },
+        )
 
 ACTIVITY_TYPES = ["run", "ride", "swim", "climb"]
 
