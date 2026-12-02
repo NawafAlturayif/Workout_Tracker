@@ -208,7 +208,19 @@ with history_tab:
             )
 
 with dashboard_tab:
-    pass
+    st.subheader("Weekly volume")
+    category = st.selectbox("Category", ["All"] + sql.categories())
+    weekly = sql.volume_by_week(user_id, None if category == "All" else category)
+
+    if not weekly:
+        what = "" if category == "All" else f" for {category}"
+        st.info(f"No workout volume{what} to chart yet for this user. Log a workout to see it here.")
+    else:
+        chart = pd.DataFrame(weekly)
+        chart["volume"] = chart["volume"].astype(float)  
+        chart["week_start"] = chart["week_start"].astype(str)  
+        chart = chart.rename(columns={"week_start": "Week of", "volume": "Volume (lb)", "category": "Category"})
+        st.bar_chart(chart, x="Week of", y="Volume (lb)", color="Category")
 
 ACTIVITY_TYPES = ["run", "ride", "swim", "climb"]
 

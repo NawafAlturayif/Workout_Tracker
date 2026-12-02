@@ -63,6 +63,12 @@ def user_exists(user_id):
         return cur.fetchone() is not None
 
 
+def categories():
+    with get_cursor() as cur:
+        cur.execute("SELECT name FROM muscle_group ORDER BY name")
+        return [name for (name,) in cur.fetchall()]
+
+
 def exercises():
     query = """
         SELECT e.exercise_id, e.name, e.equipment, m.name AS muscle
@@ -103,18 +109,26 @@ def summary(user_id):
         return cur.fetchone()
 
 
-def volume_by_week(user_id):
+def volume_by_week(user_id, category=None):
+    """Weekly volume per muscle group (category), oldest week first.
+
+    Returns dicts with week_start (the Monday), category and volume. Pass a
+    category name to keep only that muscle group; None keeps all of them.
+    """
     query = """
         SELECT DATE_SUB(w.workout_date, INTERVAL WEEKDAY(w.workout_date) DAY) AS week_start,
+               m.name                                                         AS category,
                SUM(s.reps * s.weight_lb)                                      AS volume
         FROM workout w
-        JOIN workout_set s ON s.workout_id = w.workout_id
-        WHERE w.user_id = %s
-        GROUP BY week_start
-        ORDER BY week_start
+        JOIN workout_set s  ON s.workout_id = w.workout_id
+        JOIN exercise e     ON e.exercise_id = s.exercise_id
+        JOIN muscle_group m ON m.muscle_group_id = e.primary_muscle_id
+        WHERE w.user_id = %s AND (%s IS NULL OR m.name = %s)
+        GROUP BY week_start, m.name
+        ORDER BY week_start, m.name
     """
     with get_cursor(dictionary=True) as cur:
-        cur.execute(query, (user_id,))
+        cur.execute(query, (user_id, category, category))
         return cur.fetchall()
 
 
