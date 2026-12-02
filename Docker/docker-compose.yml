@@ -1,8 +1,15 @@
-# Run everything with:  docker compose up --build   then open http://localhost:8501
-# Start over with fresh data:  docker compose down -v
+# Run everything from the project root:   docker compose -f Docker/docker-compose.yml up --build
+# (or from this folder:                    docker compose up --build)
+# then open http://localhost:8501
+# Start over with fresh data:  docker compose -f Docker/docker-compose.yml down -v
+
+# Fixed so the project name (and its data volumes) doesn't depend on this folder's name.
+name: workout_tracker
 
 x-app: &app
-  build: .
+  build:
+    context: ..                  # the project root, so the image gets app.py, sql.py, mongo.py and db/
+    dockerfile: Docker/Dockerfile
   environment:
     MYSQL_HOST: mysql
     MYSQL_USER: root
@@ -19,7 +26,7 @@ services:
       MYSQL_DATABASE: workout
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ../db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     ports:
       - "3307:3306" 
     healthcheck:
@@ -33,7 +40,7 @@ services:
     image: mongo:7
     volumes:
       - mongo_data:/data/db
-      - ./db/mongo_init.js:/docker-entrypoint-initdb.d/mongo_init.js:ro
+      - ../db/mongo_init.js:/docker-entrypoint-initdb.d/mongo_init.js:ro
     ports:
       - "27018:27017" 
     healthcheck:
