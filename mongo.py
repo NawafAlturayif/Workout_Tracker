@@ -8,20 +8,13 @@ _client = None
 
 
 def get_db():
-    """Return the workout database, creating the client on first use."""
     global _client
     if _client is None:
         _client = MongoClient(os.environ.get("MONGO_URI", "mongodb://localhost:27017"))
     return _client[os.environ.get("MONGO_DATABASE", "workout")]
 
 
-def log_activity(user_id, type, activity_date, duration_min):
-    """Log a non-lifting activity (run, ride, swim or climb). Returns the new _id.
-
-    activity_date may be a date or datetime; it is stored as a BSON date.
-    The collection validator rejects an unknown type or a duration below 1
-    by raising pymongo.errors.WriteError.
-    """
+def log_activity(user_id, type, activity_date, duration_min, details=None):
     if not isinstance(activity_date, datetime):
         activity_date = datetime.combine(activity_date, time.min)
     doc = {
@@ -30,15 +23,12 @@ def log_activity(user_id, type, activity_date, duration_min):
         "date": activity_date,
         "durationMin": duration_min,
     }
+    if details:
+        doc["details"] = details
     return get_db().activities.insert_one(doc).inserted_id
 
 
 def add_feed(user_id, kind, payload):
-    """Add an entry to the feed (kind: pr, streak or activity). Returns the new _id.
-
-    payload is a dict of whatever the entry needs to display, e.g.
-    {"exercise": "Bench Press", "weight": 225.0}. createdAt is set to now (UTC).
-    """
     doc = {
         "userId": Int32(user_id),
         "kind": kind,
@@ -49,10 +39,7 @@ def add_feed(user_id, kind, payload):
 
 
 def recent_activities(user_id, limit=20):
-    """A user's most recent activities, newest first, as a list of dicts.
 
-    Uses the user_recent index (userId, date desc), so no in-memory sort.
-    """
     cursor = (
         get_db()
         .activities.find({"userId": Int32(user_id)}, {"_id": 0})
@@ -63,10 +50,7 @@ def recent_activities(user_id, limit=20):
 
 
 def feed(user_id, limit=20):
-    """A user's feed entries (PRs, streaks, activities), newest first, as dicts.
 
-    Uses the user_feed index (userId, createdAt desc), so no in-memory sort.
-    """
     cursor = (
         get_db()
         .feed.find({"userId": Int32(user_id)}, {"_id": 0})
@@ -77,11 +61,7 @@ def feed(user_id, limit=20):
 
 
 def totals_by_type(user_id):
-    """Activity count and total minutes per type, most minutes first.
 
-    Returns dicts with type, sessions and minutes. Types the user has never
-    logged are not included.
-    """
     pipeline = [
         {"$match": {"userId": Int32(user_id)}},
         {
@@ -98,12 +78,6 @@ def totals_by_type(user_id):
 
 
 def weekly_minutes(user_id):
-    """Total activity minutes per week, oldest week first.
-
-    Returns dicts with week_start (the Monday of that week, as a datetime) and
-    minutes. Weeks with no activities are not included. Needs MongoDB 5.0+
-    for $dateTrunc.
-    """
     pipeline = [
         {"$match": {"userId": Int32(user_id)}},
         {

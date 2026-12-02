@@ -210,5 +210,40 @@ with history_tab:
 with dashboard_tab:
     pass
 
+ACTIVITY_TYPES = ["run", "ride", "swim", "climb"]
+
 with feed_tab:
-    pass
+    st.subheader("Log an activity")
+    activity_type = st.selectbox("Activity type", ACTIVITY_TYPES, format_func=str.capitalize)
+
+    with st.form("log_activity", clear_on_submit=True):
+        col_date, col_duration = st.columns(2)
+        activity_date = col_date.date_input("Date", value=today, max_value=today, key=f"{activity_type}_date")
+        duration = col_duration.number_input(
+            "Duration (min)", min_value=1, max_value=1440, value=30, step=5, key=f"{activity_type}_duration"
+        )
+
+        details = {}
+        if activity_type in ("run", "ride"):
+            details["distanceMi"] = st.number_input(
+                "Distance (mi)", min_value=0.0, max_value=500.0, step=0.5, format="%.1f", key=f"{activity_type}_distance"
+            )
+        elif activity_type == "swim":
+            details["laps"] = st.number_input("Laps", min_value=0, max_value=500, step=1, key="swim_laps")
+        elif activity_type == "climb":
+            details["routes"] = st.number_input("Routes climbed", min_value=0, max_value=100, step=1, key="climb_routes")
+            details["hardestGrade"] = st.text_input("Hardest grade", max_chars=10, placeholder="e.g. V4 or 5.10a", key="climb_grade").strip()
+
+        submitted = st.form_submit_button("Log activity", type="primary")
+
+    if submitted:
+        details = {k: v for k, v in details.items() if v} 
+        try:
+        
+            if not sql.user_exists(user_id):
+                st.error("That user doesn't exist in MySQL, so the activity was not logged.")
+            else:
+                mongo.log_activity(user_id, activity_type, activity_date, int(duration), details)
+                st.success(f"Logged a {int(duration)}-minute {activity_type} on {activity_date}.")
+        except Exception as err:
+            st.error(f"Could not log the activity: {err}")

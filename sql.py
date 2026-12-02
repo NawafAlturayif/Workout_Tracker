@@ -57,6 +57,12 @@ def users():
         return cur.fetchall()
 
 
+def user_exists(user_id):
+    with get_cursor() as cur:
+        cur.execute("SELECT 1 FROM user WHERE user_id = %s", (user_id,))
+        return cur.fetchone() is not None
+
+
 def exercises():
     query = """
         SELECT e.exercise_id, e.name, e.equipment, m.name AS muscle
